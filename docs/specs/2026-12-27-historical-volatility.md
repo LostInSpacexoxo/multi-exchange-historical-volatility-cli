@@ -8,11 +8,14 @@ published Siebly SDKs, with their defaults intact.
 
 ## Decisions
 
-- Target Node.js 22+ with TypeScript. Default to BTC, hourly candles and 20
+- Target Node.js 22.20+ with TypeScript. Default to BTC, hourly candles and 20
   returns. Use spot markets quoted in USDT or USD, and Hyperliquid perpetuals.
 - Support UTC intervals of 1m, 5m, 15m and 1h. Take a single clock snapshot,
   order candles by open time, exclude unfinished buckets, and align venues
   before comparing. Expose the observation time, instruments and failures.
+  Consider the latest three closed buckets to allow for reporting lag. Select
+  the most complete comparison, breaking ties by recency. Limit windows to
+  2–200 returns so every venue can serve a single page.
 - Require N + 1 consecutive positive closes. Use the sample standard deviation
   of N natural log returns times the square root of the number of intervals in
   365 days. Return zero for flat prices. Never bridge gaps.
