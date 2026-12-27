@@ -27,7 +27,7 @@ function printTable(report: Report) {
     `${asset} | ${interval} | ${window} returns | closed ${closedAt}`,
   );
   const width = Math.max(12, ...results.map((row) => row.symbol.length + 2));
-  console.log("Venue".padEnd(14) + "Symbol".padEnd(width) + "Annualized HV");
+  console.log(`${"Venue".padEnd(14)}${"Symbol".padEnd(width)}Annualized HV`);
   for (const row of results) {
     const value =
       "error" in row
