@@ -100,3 +100,90 @@ test("rejects invalid options before requests", async () => {
     await assert.rejects(compareVolatility(options), RangeError);
   }
 });
+
+test("Coinbase minute intervals use aligned Unix seconds and ignore the open bar", async (t) => {
+  t.mock.method(Date, "now", () => end + 30000);
+  for (const [minutes, granularity] of [
+    [1, "ONE_MINUTE"],
+    [5, "FIVE_MINUTE"],
+    [15, "FIFTEEN_MINUTE"],
+  ]) {
+    const interval = `${minutes}m`;
+    const step = minutes * 60;
+    nock("https://api.coinbase.com")
+      .get("/api/v3/brokerage/market/products/ETH-USD/candles")
+      .query({
+        granularity,
+        start: String(end / 1000 - 6 * step),
+        end: String(end / 1000),
+      })
+      .reply(200, {
+        candles: ["999", "103", "104", "100"].map((close, i) => ({
+          start: String(end / 1000 - i * step),
+          close,
+        })),
+      });
+    const report = await compareVolatility({
+      asset: "eth",
+      venues: ["coinbase"],
+      interval,
+      window: 2,
+    });
+    assert.equal(report.closedAt, new Date(end).toISOString());
+    assert.equal(
+      report.results[0].volatility,
+      annualizedVolatility([100, 104, 103], interval),
+    );
+  }
+});
+
+test("stale windows outside the lag allowance are rejected", async (t) => {
+  t.mock.method(Date, "now", () => end);
+  mockCoinbase([4, 5, 6].map((i) => [end - i * hour, 100]));
+  const report = await compareVolatility({ venues: ["coinbase"], window: 2 });
+  assert.match(report.results[0].error, /consecutive/);
+});
+
+test("exchange flags exclude unfinished bars even past their nominal end", async (t) => {
+  t.mock.method(Date, "now", () => end);
+  const times = [1, 2, 3, 4].map((i) => end - i * hour);
+  nock("https://api.gateio.ws")
+    .get("/api/v4/spot/candlesticks")
+    .query(true)
+    .reply(
+      200,
+      times.map((ms, i) => [
+        String(ms / 1000),
+        "1",
+        i === 0 ? "200" : "100",
+        "3",
+        "4",
+        "5",
+        "6",
+        String(i !== 0),
+      ]),
+    );
+  nock("https://www.okx.com")
+    .get("/api/v5/market/candles")
+    .query(true)
+    .reply(200, {
+      code: "0",
+      msg: "",
+      data: times.map((ms, i) => [
+        String(ms),
+        "1",
+        "2",
+        "3",
+        i === 0 ? "200" : "100",
+        "5",
+        "6",
+        "7",
+        i === 0 ? "0" : "1",
+      ]),
+    });
+  for (const venue of ["gateio", "okx"]) {
+    const report = await compareVolatility({ venues: [venue], window: 2 });
+    assert.equal(report.closedAt, new Date(end - hour).toISOString());
+    assert.equal(report.results[0].volatility, 0);
+  }
+});
